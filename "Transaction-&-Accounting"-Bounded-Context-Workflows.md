@@ -101,3 +101,67 @@
     5.  The parent `Account` aggregate recalculates its balances, ignoring any transaction marked as `Void`.
 *   **Emitted Domain Event(s):**
     *   **`TransactionVoided`**: Signals that a transaction has been reversed. Contains `TransactionId`, `AccountId`. This tells downstream consumers (like the Budgeting context) to also reverse the impact of this transaction.
+
+### Workflow 7: Managing the Account Lifecycle (Editing, Closing, and Re-opening)
+
+*   **Goal:** To accurately reflect the real-world status of a financial account, including its closure, without losing historical data.
+*   **Actor(s):** User.
+*   **Triggering Event(s)::**
+    *   `UserClickedEditAccount`: The user wants to change the name of an account.
+    *   `UserClickedCloseAccount`: The user has closed a real-world bank account and wants it reflected in ZeroLedger.
+*   **Main Steps:**
+    1.  **Editing:** The user selects an `Account` and changes its `Name` (e.g., from "Chase Checking" to "Main Checking Account"). The system updates the `AccountDetails` value object within the `Account` aggregate.
+    2.  **Closing:**
+        a. The user selects an `Account` to close.
+        b. The system first validates that the account's `CurrentBalance` is zero. If not, it prompts the user: "You must transfer the remaining balance to another account before closing."
+        c. Once the balance is zero, the user confirms the action.
+        d. The system calls a `close()` behavior on the `Account` aggregate, which changes its `Status` to `Closed`.
+        e. The account is now hidden from standard selection menus (like for adding transactions) but remains fully visible in historical reports. The system will reject any new transactions being added to it.
+    3.  **Re-opening:** A user might close an account by mistake.
+        a. The user navigates to a "Closed Accounts" list.
+        b. The user clicks "Re-open."
+        c. The system calls a `reopen()` behavior, changing the `Account`'s `Status` back to `Active`.
+*   **Emitted Domain Event(s):**
+    *   **`AccountDetailsUpdated`**: Fired when an account's name or other non-critical details are changed.
+    *   **`AccountClosed`**: A significant event signaling that an account is no longer active. Contains `AccountId`.
+    *   **`AccountReopened`**: Signals that a previously closed account is now active again.
+
+### Workflow 8: Managing Categorization Rules
+
+*   **Goal:** To allow a user to create and manage a set of rules to automate the categorization of future transactions.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserNavigatedToRulesManagement`: The user decides to streamline their transaction review process.
+*   **Main Steps:**
+    1.  The user navigates to the "Rules" management screen.
+    2.  The user clicks "Create New Rule."
+    3.  The UI presents a form for building a `CategorizationRule`:
+        *   **Conditions:** User adds one or more conditions (e.g., "Description contains 'Starbucks'", "Amount is less than $10").
+        *   **Action:** User defines the outcome (e.g., "Set Category to 'Coffee Shops'").
+        *   **Priority:** User can optionally set a priority to resolve conflicts if multiple rules match.
+    4.  The user saves the rule, and a new `CategorizationRule` aggregate is persisted.
+    5.  The user can later select an existing rule to edit its conditions/actions or to delete it.
+*   **Emitted Domain Event(s):**
+    *   **`CategorizationRuleCreated`**: Signals a new automation rule is available. The `RuleEngine` will now use this for future imports.
+    *   **`CategorizationRuleUpdated`**: Fired when an existing rule is modified.
+    *   **`CategorizationRuleDeleted`**: Fired when a rule is removed.
+
+### Workflow 9: Exporting Transaction Data
+
+*   **Goal:** To provide users with data portability and the ability to use their financial data in other applications (like spreadsheets for tax preparation).
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedExportData`: The user wants to get a copy of their ledger.
+*   **Main Steps:**
+    1.  The user navigates to a "Data Export" or "Settings" page.
+    2.  The user selects the parameters for the export:
+        *   **Accounts:** All accounts or a selection of specific accounts.
+        *   **Date Range:** A predefined range (e.g., "Last Year," "Year to Date") or a custom start/end date.
+        *   **Format:** The desired file format (e.g., CSV, OFX).
+    3.  The user clicks "Generate Export."
+    4.  A **"Transaction Export Service"** (a read-only service) queries the database for all `Transaction`s that match the user's criteria. This service should operate on a read-replica if possible to avoid impacting the performance of the main application.
+    5.  The service formats the data into the chosen file type, ensuring all relevant fields (Date, Payee, Amount, Category, Memo, Splits) are included.
+    6.  The system makes the generated file available for the user to download.
+*   **Emitted Domain Event(s):**
+    *   This is a **read-only workflow**. It is a crucial feature but does not change the state of the domain. Therefore, it consumes existing data but does not emit new domain events. It would, however, emit application-level events for auditing and monitoring purposes, such as:
+    *   `UserDataExported`: An audit log event that contains `UserId`, `DateRange`, `Format`. This is important for security and compliance tracking.
