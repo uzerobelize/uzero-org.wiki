@@ -1,78 +1,82 @@
-### Core Bounded Context 2: Budgeting & Planning
+### Domain Model for "Budgeting & Planning"
 
-**Purpose:** To manage future financial plans. It consumes data about past events (from the Transaction context) to help users stay on track with their financial goals and spending limits.
+#### The `Budget` Aggregate
 
-#### Aggregate 1: `Budget`
-
-This aggregate represents a user's financial plan for a specific period.
+The `Budget` is not a passive container for limits. It is an active workspace for financial allocation, enforcing the primary rule of ZBB: Income minus Allocations must equal zero.
 
 *   **Aggregate Root:** `Budget`
-    *   **Properties:**
-        *   `BudgetId` (Unique Identifier)
-        *   `UserId`
-        *   `Name` (e.g., "October 2025 Budget")
-        *   `BudgetPeriod` (Value Object)
-        *   A collection of `BudgetCategory` entities.
+*   **Properties:**
+    *   `BudgetId` (Identifier)
+    *   `UserId`
+    *   `BudgetPeriod` (Value Object: e.g., "October 2025")
+    *   **`AmountToBeBudgeted`** (Value Object: `Money`) - This is the central, calculated property. It represents `ActualIncome` minus `TotalAllocated`.
+    *   A collection of `PlannedIncome` entities.
+    *   A collection of `BudgetCategory` entities.
+    *   A collection of `CategoryTransfer` entities (the audit trail for reallocating funds).
+*   **Behaviors (Key Methods):**
+    *   `recordIncome(amount)`: Triggered by an `IncomeTransactionAdded` event. This increases the `AmountToBeBudgeted`.
+    *   `allocateFunds(categoryId, amount)`: Assigns money from `AmountToBeBudgeted` to a specific category. This action decreases `AmountToBeBudgeted`.
+    *   `transferFundsBetweenCategories(sourceCategoryId, destinationCategoryId, amount, memo)`: The formal process for mid-month adjustments. It creates a `CategoryTransfer` record and updates the allocations of both categories, but does *not* change `AmountToBeBudgeted`.
+    *   `finalizePeriod()`: A critical end-of-month process. It calculates the rollover amounts for all relevant categories and prepares the starting state for the next budget period.
 
-*   **Entities (within the aggregate):**
-    *   `BudgetCategory`: Represents a single line item in the budget.
-        *   **Properties:** `BudgetCategoryId`, `Category` (Value Object), `Limit` (Value Object: `Money`), `AmountSpent` (Value Object: `Money`).
+#### The `BudgetCategory` Entity (Detailed Model)
 
-*   **Value Objects:**
-    *   `BudgetPeriod`: Defines the time frame for the budget.
-        *   **Properties:** `StartDate`, `EndDate`.
-    *   `Money`: Same as in the Transaction context.
-    *   `Category`: Same as in the Transaction context. This consistency is part of the Ubiquitous Language.
+This entity now has significant internal logic and configuration.
 
-*   **Invariants (Business Rules Enforced by the `Budget` Aggregate):**
-    1.  The `AmountSpent` for a `BudgetCategory` cannot be negative.
-    2.  The `BudgetPeriod` must have an `EndDate` that is after its `StartDate`.
-    3.  A `Category` can only be included once per `Budget`.
+*   **Entity:** `BudgetCategory`
+*   **Configuration Properties:**
+    *   `CategoryId` (Identifier)
+    *   `Name`
+    *   `IsRolloverEnabled` (Boolean) - Defines if this is a standard category or a "sinking fund."
+    *   `LinkedGoalId` (Optional Identifier) - Explicitly links this category to a `Goal`.
+*   **Financial Properties for the Period:**
+    *   `AllocatedAmount` (The money assigned from `AmountToBeBudgeted` this period).
+    *   `RolloverAmount` (The surplus or deficit carried over from the previous period).
+    *   `AmountSpent` (Updated by listening to `ExpenseTransactionAdded` events).
+*   **Calculated Property:**
+    *   **`AvailableAmount`**: This is the most important number the user sees for a category. The formula is `(AllocatedAmount + RolloverAmount) - AmountSpent`.
 
-*   **Behaviors (Methods on the `Budget` Root):**
-    *   `addCategory(category, limit)`: Adds a new spending category to the budget.
-    *   `adjustCategoryLimit(categoryId, newLimit)`: Changes the spending limit for an existing category.
-    *   `recordSpending(category, amount, transactionDate)`: **Crucial method.** This is triggered by listening to `TransactionAdded` events. It checks if the transaction date falls within the `BudgetPeriod`, finds the corresponding `BudgetCategory`, and updates its `AmountSpent`. It can also emit an event if the limit is exceeded.
+#### The `Goal` Aggregate (As a Listener)
 
-#### Aggregate 2: `Goal`
-
-This aggregate represents a long-term financial goal, separate from a monthly budget.
+The `Goal` aggregate remains structurally simple, but its interaction with the `Budget` context is now clearly defined.
 
 *   **Aggregate Root:** `Goal`
-    *   **Properties:** `GoalId`, `UserId`, `Name` (e.g., "Vacation to Italy"), `Target` (Value Object), `CurrentAmount` (Value Object: `Money`), a collection of `Contribution` entities.
+*   **How it's Funded:**
+    1.  The `Budget` aggregate's `allocateFunds` method is called on a category with a `LinkedGoalId`.
+    2.  The `Budget` aggregate publishes a **`GoalContributionAllocated`** domain event, containing the `GoalId` and the `amount`.
+    3.  The `Goal` aggregate's application service listens for this event.
+    4.  Upon receiving the event, it calls the `makeContribution` method on the corresponding `Goal` aggregate.
+    *   This event-driven approach keeps the aggregates decoupled while ensuring they are eventually consistent.
 
-*   **Entities (within the aggregate):**
-    *   `Contribution`: A record of money being allocated to the goal.
-        *   **Properties:** `ContributionId`, `Amount` (VO: `Money`), `Date`.
+#### New Aggregate: `BudgetTemplate`
 
-*   **Value Objects:**
-    *   `Target`: Defines the goal's objective.
-        *   **Properties:** `TargetAmount` (VO: `Money`), `TargetDate`.
-    *   `Money`.
+As requested, this provides a reusable blueprint for creating budgets, separate from the monthly operational `Budget`.
 
-*   **Invariants (Business Rules Enforced by the `Goal` Aggregate):**
-    1.  `CurrentAmount` must equal the sum of all `Contribution` amounts.
-    2.  A `Contribution` amount must be positive.
-    3.  `CurrentAmount` cannot exceed the `TargetAmount`.
+*   **Aggregate Root:** `BudgetTemplate`
+*   **Properties:**
+    *   `TemplateId` (Identifier)
+    *   `UserId`, `Name`
+    *   A collection of `TemplateCategory` items (e.g., Category Name: "Groceries", Default Allocation: $500).
 
-*   **Behaviors (Methods on the `Goal` Root):**
-    *   `makeContribution(amount, date)`: Adds a new contribution and updates the `CurrentAmount`.
-    *   `withdrawContribution(amount, date)`: Allows taking money out of a goal.
-    *   `updateTarget(newTargetAmount, newTargetDate)`: Modifies the goal's target.
+---
 
-#### Domain Events Published by this Context:
+### Updated Ubiquitous Language
 
-*   `BudgetCategoryExceeded`: Published when `recordSpending` causes `AmountSpent` to surpass the `Limit`. This can trigger user notifications.
-*   `GoalAchieved`: Published when `CurrentAmount` reaches the `TargetAmount`.
-*   `GoalContributionMade`: Published whenever a contribution is made, useful for updating UI and reports.
+| Term | Definition |
+| :--- | :--- |
+| **To Be Budgeted** | The central pool of money available to be assigned a job. It is calculated as `ActualIncome - TotalAllocations`. |
+| **Allocation** | The act of assigning money from "To Be Budgeted" to a specific `BudgetCategory`. |
+| **Available Amount** | The true spendable balance of a category, calculated as `(Allocated + Rollover) - Spent`. |
+| **Rollover** | An optional, per-category setting that carries the `AvailableAmount` (positive or negative) into the next budget period. |
+| **Sinking Fund** | A user-recognized term for a `BudgetCategory` that has rollover enabled, used for saving for large, non-monthly expenses. |
+| **Category Transfer** | A formal, audited action of moving already-allocated funds from one category to another during a budget period. |
+| **Goal Funding** | The process of linking a `BudgetCategory` to a `Goal` so that allocating money to the category automatically contributes to the goal. |
 
-#### Repository Interfaces:
+### Summary of the Workflow (Bringing it all together)
 
-*   `IBudgetRepository`
-    *   `getById(budgetId)`
-    *   `save(budget)`
-*   `IGoalRepository`
-    *   `getById(goalId)`
-    *   `save(goal)`
-
-By defining the domain model in this level of detail, we provide a clear and robust blueprint for developers. It ensures that business rules are encapsulated within the correct objects and that the core logic of ZeroLedger is protected from external technical concerns.
+1.  **Start of Month:** The user creates a new `Budget` for October, either from a `BudgetTemplate` or by copying September's budget.
+2.  **Income:** The user adds `PlannedIncome` (e.g., two paychecks). When an actual income transaction arrives, `AmountToBeBudgeted` increases.
+3.  **Allocation (The "Budgeting" part):** The user allocates the `AmountToBeBudgeted` to zero by assigning funds to various `BudgetCategory`s (including those for Sinking Funds and Goals).
+4.  **Spending:** As expense transactions occur during the month, the `AmountSpent` and `AvailableAmount` for each category are updated in real-time.
+5.  **Adjusting:** An unexpected expense occurs. The user performs a `CategoryTransfer` to move funds from "Entertainment" to "Car Maintenance". The `AvailableAmount` for both categories updates, but `AmountToBeBudgeted` is unaffected.
+6.  **End of Month:** The `finalizePeriod` process runs. For a category with rollover enabled and $50 left in `AvailableAmount`, that $50 becomes the `RolloverAmount` for November's budget.
