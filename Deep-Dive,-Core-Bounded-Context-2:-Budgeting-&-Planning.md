@@ -122,3 +122,71 @@ As requested, this provides a reusable blueprint for creating budgets, separate 
 4.  **Spending:** As expense transactions occur during the month, the `AmountSpent` and `AvailableAmount` for each category are updated in real-time.
 5.  **Adjusting:** An unexpected expense occurs. The user performs a `CategoryTransfer` to move funds from "Entertainment" to "Car Maintenance". The `AvailableAmount` for both categories updates, but `AmountToBeBudgeted` is unaffected.
 6.  **End of Month:** The `finalizePeriod` process runs. For a category with rollover enabled and $50 left in `AvailableAmount`, that $50 becomes the `RolloverAmount` for November's budget.
+
+### "Budgeting & Planning" Context - High-Contrast Diagram
+
+```mermaid
+graph TD
+    subgraph Core Aggregates
+        B[Budget]
+        G[Goal]
+        BT[BudgetTemplate]
+        DIP[DeferredIncomePool]
+    end
+
+    subgraph Budget Internal Components
+        BP[BudgetPeriod]
+        BM[Member]
+        PI[PlannedIncome]
+        BC[BudgetCategory]
+        CT[CategoryTransfer]
+    end
+
+    subgraph Goal Internal Components
+        GC[Contribution]
+    end
+
+    subgraph Value Objects & Enums
+        M[Money]
+        P[PermissionLevel]
+        CS[CategoryState]
+        CAD[Cadence]
+    end
+
+    %% Relationships within the Budget Aggregate
+    B --"Has one"--> BP
+    B --"Has many"--> BM
+    B --"Has many"--> PI
+    B --"Has many"--> BC
+    B --"Has many"--> CT
+
+    %% Relationships to External Aggregates
+    BT --"Used to create"--> B
+    DIP --"Funds the"--> B
+
+    %% Internal Component Relationships
+    BM --"Uses enum"--> P
+    BP --"Uses enum"--> CAD
+    BC --"Links to (optional)"--> G
+    BC --"Has a"--> CS
+    BC --"Uses"--> M
+    PI --"Uses"--> M
+    CT --"Uses"--> M
+
+    %% Relationships within the Goal Aggregate
+    G --"Has many"--> GC
+    GC --"Uses"--> M
+
+    %% High-Contrast Styling
+    style B fill:#f0f0f0,stroke:#000,stroke-width:2px
+    style G fill:#f0f0f0,stroke:#000,stroke-width:2px
+    style BT fill:#f0f0f0,stroke:#000,stroke-width:2px
+    style DIP fill:#f0f0f0,stroke:#000,stroke-width:2px
+
+    style BP fill:#ffffff,stroke:#333,stroke-width:1px
+    style BM fill:#ffffff,stroke:#333,stroke-width:1px
+    style PI fill:#ffffff,stroke:#333,stroke-width:1px
+    style BC fill:#ffffff,stroke:#333,stroke-width:1px
+    style CT fill:#ffffff,stroke:#333,stroke-width:1px
+    style GC fill:#ffffff,stroke:#333,stroke-width:1px
+```
