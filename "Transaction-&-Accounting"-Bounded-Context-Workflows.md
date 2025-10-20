@@ -165,3 +165,54 @@
 *   **Emitted Domain Event(s):**
     *   This is a **read-only workflow**. It is a crucial feature but does not change the state of the domain. Therefore, it consumes existing data but does not emit new domain events. It would, however, emit application-level events for auditing and monitoring purposes, such as:
     *   `UserDataExported`: An audit log event that contains `UserId`, `DateRange`, `Format`. This is important for security and compliance tracking.
+
+### Workflow 10: Managing Scheduled and Recurring Transactions
+
+*   **Goal:** To automate the entry of predictable, recurring transactions (like bills or paychecks) to enable cash flow forecasting and reduce manual data entry.
+*   **Actor(s):** User, System.
+*   **Triggering Event(s):**
+    *   `UserClickedScheduleTransaction`: The user wants to set up a recurring bill or income.
+*   **Main Steps:**
+    1.  The user selects "Schedule a Transaction."
+    2.  The UI presents a form to create a transaction *template*: the user enters the `Payee`, `Amount`, `Category`, and a `Memo`.
+    3.  The user then defines the schedule: `StartDate`, `Frequency` (e.g., weekly, monthly, every 2nd Friday), and an optional `EndDate`.
+    4.  The system creates a new **`ScheduledTransaction`** aggregate. This is a template, not a real transaction.
+    5.  A daily system process (the "Scheduler") runs, querying for all `ScheduledTransaction`s that are due on that day.
+    6.  For each due schedule, the Scheduler creates a new, real `Transaction` instance from the template's details.
+    7.  **Crucial Design Decision:** The newly created `Transaction` can either be automatically posted to the ledger or, for bills, it can be created with a "Pending Approval" status, appearing in a "Upcoming Bills" list for the user to confirm payment.
+*   **Emitted Domain Event(s):**
+    *   **`ScheduledTransactionCreated`**: Signals that a new recurring template has been defined.
+    *   **`ScheduledTransactionInstanceGenerated`**: Fired by the system's scheduler. This event is what leads to the creation of the actual transaction, which will then emit its own `TransactionAdded` event. This provides a clear audit trail from the schedule to the instance.
+
+### Workflow 11: Tagging and Reporting for Business or Tax Purposes
+
+*   **Goal:** To allow users (like freelancers or employees) to add flexible metadata (tags) to transactions for specialized reporting, such as expense reports or tax preparation.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedAddTag`: While reviewing a transaction, the user needs to mark it for a specific purpose beyond its category.
+*   **Main Steps:**
+    1.  While creating or editing a `Transaction`, the user sees a "Tags" field.
+    2.  The user can either select an existing `Tag` (e.g., "#reimbursable", "#tax-deductible-2025") or create a new one on the fly. A single transaction can have multiple tags.
+    3.  The system persists the list of associated `Tag`s with the `Transaction`.
+    4.  This workflow directly enhances Workflow #9 (Exporting Transaction Data), as the export parameters can now include "Filter by Tag."
+    5.  A user can generate a report of all transactions tagged "#reimbursable" for a specific date range to easily create an expense report.
+*   **Emitted Domain Event(s):**
+    *   **`TagCreated`**: Signals that a new tag is now available for use across the system.
+    *   **`TransactionTagged`**: Fired when a tag is added to or removed from a transaction. Contains `TransactionId` and the list of `Tags`. This allows specialized reporting views to update.
+
+### Workflow 12: Correcting a Past Reconciliation
+
+*   **Goal:** To handle the difficult but necessary scenario where a previously reconciled period is discovered to be inaccurate (e.g., a bank error, a late-clearing check).
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedAdjustReconciliation`: The user discovers a discrepancy in a month that has already been reconciled and locked.
+*   **Main Steps:**
+    1.  The user navigates to the history for a specific `Account` and identifies a past `Reconciliation` that is now incorrect.
+    2.  The user clicks "Make an adjustment."
+    3.  The system creates a new **`ReconciliationAdjustment`** transaction. This is a special transaction type.
+    4.  The user provides the `Date` (which must be within the reconciled period), the `Amount` of the adjustment (positive or negative), and a `Memo` explaining the reason for the correction (e.g., "Bank fee reversal from prior month").
+    5.  This `ReconciliationAdjustment` is intrinsically linked to the original `Reconciliation` record it is correcting.
+    6.  This action does *not* unlock the original reconciled transactions. Instead, this new transaction corrects the ending balance, ensuring that the *next* reconciliation will start from the correct, adjusted figure.
+    7.  This preserves the integrity and audit trail of the original reconciliation while still allowing for the ledger to be made accurate.
+*   **Emitted Domain Event(s):**
+    *   **`ReconciliationAdjusted`**: A critical event for financial integrity. It signals that a historical, locked period has been programmatically corrected. Contains `ReconciliationId`, the new `ReconciliationAdjustmentTransactionId`, and the `Amount` of the adjustment. This allows reporting systems to accurately calculate historical account balances.
