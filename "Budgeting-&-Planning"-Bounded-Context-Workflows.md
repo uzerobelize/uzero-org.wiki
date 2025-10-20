@@ -99,3 +99,76 @@
     5.  The system may also move any funds from the `DeferredIncomePool` into the next month's `AmountToBeBudgeted`.
 *   **Emitted Domain Event(s):**
     *   **`BudgetPeriodFinalized`**: Signals that the period is closed and its numbers are now historical. Contains `BudgetId`, `FinalRolloverCalculations`. This can trigger the generation of a "Monthly Summary" report.
+
+
+### Workflow 7: Managing the Budget Structure (Template and Categories)
+
+*   **Goal:** To modify the foundational structure of a budget (the categories and their properties) to reflect changes in a user's life.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedEditCategories`: The user decides their current category list is outdated or needs additions.
+*   **Main Steps:**
+    1.  The user navigates to a central "Manage Categories" or "Edit Budget Template" screen.
+    2.  The user chooses an action:
+        *   **Add Category:** User provides a `Name`, sets the `IsRolloverEnabled` flag, and can optionally link it to a `Goal`.
+        *   **Edit Category:** User changes the name or rollover setting of an existing category.
+        *   **Delete Category:** The system performs a check. If the category has been used in the current *active* budget (i.e., has money allocated or spent), deletion is prevented. The user is instructed to move all funds out of the category first using a `CategoryTransfer`. This maintains the integrity of the active budget.
+        *   **Reorder/Group Categories:** User can drag and drop categories into a custom order or group them (e.g., a "Housing" group containing "Rent," "Utilities," "Insurance").
+*   **Emitted Domain Event(s):**
+    *   **`BudgetStructureChanged`**: A high-level event indicating that the template has been modified.
+    *   **`BudgetCategoryAdded`**: Contains the details of the new category.
+    *   **`BudgetCategoryRemoved`**: Contains the ID of the removed category.
+    *   **`BudgetCategoryUpdated`**: Contains the details of the modified category.
+
+### Workflow 8: Creating and Managing a Financial Goal
+
+*   **Goal:** To define, track, and modify a long-term financial savings target.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedCreateGoal`: The user decides to start saving for something specific.
+*   **Main Steps:**
+    1.  The user navigates to the "Goals" section of the application.
+    2.  The user provides the details for a new `Goal`: `Name` ("Vacation to Italy"), `TargetAmount` ($5,000), and an optional `TargetDate`.
+    3.  The system creates the new `Goal` aggregate with a `CurrentAmount` of zero.
+    4.  **Crucial UX Step:** The system can then prompt the user: "Would you like to create a new 'Vacation to Italy' budget category to fund this goal?" If the user agrees, this triggers the `BudgetCategoryAdded` event and automatically creates the link between the two.
+    5.  To edit a goal, the user can change the `Name`, `TargetAmount`, or `TargetDate`.
+    6.  To delete/archive a goal, the system checks if `CurrentAmount` is greater than zero. If so, it forces the user to reallocate the contributed funds (e.g., move them back to `AmountToBeBudgeted` or to another goal) before archiving.
+*   **Emitted Domain Event(s):**
+    *   **`GoalCreated`**: Signals a new savings goal exists. Contains `GoalId`, `TargetAmount`, etc.
+    *   **`GoalTargetUpdated`**: Fired when the user changes the target amount or date.
+    *   **`GoalArchived`**: Fired when a goal is completed or abandoned, preserving its history.
+
+### Workflow 9: Generating a Budget Report or Forecast
+
+*   **Goal:** To analyze past performance and forecast future trends to gain financial insight.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserNavigatedToReports`: The user wants to understand their financial habits.
+*   **Main Steps:**
+    1.  The user selects a report type (e.g., "Spending by Category," "Income vs. Expense," "Net Worth Over Time").
+    2.  The user selects the parameters, primarily the `Date Range`.
+    3.  A "Reporting Service" (likely a separate read-side component in a CQRS pattern) queries the historical data from all `BudgetPeriodFinalized` events and associated transactions.
+    4.  The service aggregates this data into a summary format (e.g., total and average spending per category over the last 6 months).
+    5.  The system presents the data to the user in a visual format (chart, table).
+    6.  For forecasting, the system could use the historical average spending to project future budget needs.
+*   **Emitted Domain Event(s):**
+    *   This is a **read-only workflow**. It is a *consumer* of historical domain events (like `BudgetPeriodFinalized`, `FundsAllocatedToCategory`, `BudgetSpendingRecorded`) but does not emit new domain events itself, as it doesn't change the state of the domain.
+
+### Workflow 10: Managing Budget Collaboration (Inviting/Removing Members)
+
+*   **Goal:** To securely share a budget with a partner or family member and manage their access level.
+*   **Actor(s):** Budget Owner.
+*   **Triggering Event(s):**
+    *   `UserClickedShareBudget`: The budget `Owner` decides to invite someone to collaborate.
+*   **Main Steps:**
+    1.  The `Owner` enters the email address of the person they wish to invite.
+    2.  The `Owner` selects a `PermissionLevel` for the new member (`Editor` or `Viewer`).
+    3.  The system adds a new `Member` to the `Budget` aggregate's member list with a status of "Pending" and sends an invitation email.
+    4.  The invitee clicks a link in the email and accepts the invitation.
+    5.  The system updates the `Member`'s status to "Active." The new member can now see the budget according to their permission level.
+    6.  To remove a member, the `Owner` clicks "Remove" next to their name. The system removes the `Member` from the budget's list, immediately revoking access.
+*   **Emitted Domain Event(s):**
+    *   **`BudgetMemberInvited`**: Contains `BudgetId`, `InviteeEmail`, `PermissionLevel`.
+    *   **`BudgetMemberJoined`**: Fired when the invitee accepts. Contains `BudgetId`, `UserId`.
+    *   **`BudgetMemberRemoved`**: Fired when an owner revokes access. Contains `BudgetId`, `UserId`.
+    *   **`BudgetMemberPermissionsUpdated`**: Fired if an owner changes a member's role (e.g., from Viewer to Editor).
