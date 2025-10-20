@@ -172,3 +172,63 @@
     *   **`BudgetMemberJoined`**: Fired when the invitee accepts. Contains `BudgetId`, `UserId`.
     *   **`BudgetMemberRemoved`**: Fired when an owner revokes access. Contains `BudgetId`, `UserId`.
     *   **`BudgetMemberPermissionsUpdated`**: Fired if an owner changes a member's role (e.g., from Viewer to Editor).
+
+### Workflow 11: Planning a Debt Paydown Strategy
+
+*   **Goal:** To create a formal, trackable plan for paying down a specific debt (like a credit card or student loan), beyond just budgeting for the minimum payment.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedCreateDebtPlan`: The user decides to actively focus on reducing a specific liability.
+*   **Main Steps:**
+    1.  This workflow is modeled as a specialized type of `Goal`. The user navigates to the "Goals" section and selects "Create a new Debt Paydown Plan."
+    2.  The user selects the corresponding `Account` from the "Transaction & Accounting" context (e.g., "Chase Sapphire Credit Card"). The system pulls in the current balance of that account as the starting point.
+    3.  The user defines their strategy:
+        *   **Target:** The target is implicitly a balance of $0. The `TargetAmount` is the current debt balance.
+        *   **Contribution Strategy:** The user specifies their planned monthly payment, which is often more than the minimum due (e.g., "I will pay $400 every month").
+    4.  The system creates a `Goal` aggregate with a `GoalType` of `DEBT_PAYDOWN`.
+    5.  **Crucial Step:** The system prompts the user, "To fund this plan, you need to budget for it. Would you like to set the 'Chase Sapphire Payment' budget category's allocation to $400 each month?"
+    6.  If the user agrees, a recurring allocation is set up in their `BudgetTemplate`, formalizing the plan.
+    7.  Progress is tracked by the actual payments made to the debt account. When a payment transaction is recorded, the `Goal`'s `CurrentAmount` (representing progress) increases, and the remaining debt decreases.
+*   **Emitted Domain Event(s):**
+    *   **`DebtPaydownPlanCreated`**: A specialized version of `GoalCreated`, signaling a new liability-focused plan exists.
+    *   **`DebtPaydownContributionMade`**: Fired when a payment is made towards the debt, allowing for progress tracking and visualizations (e.g., "You've paid off 25% of your goal!").
+
+### Workflow 12: Performing a "What-If" Scenario Analysis
+
+*   **Goal:** To allow a user to explore the financial impact of a major life change (e.g., a new job, rent increase) without altering their actual, live budget.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedCreateScenario`: The user wants to experiment with a hypothetical budget.
+*   **Main Steps:**
+    1.  The user navigates to a "Scenarios" or "Planning" area.
+    2.  The user gives the scenario a name (e.g., "New Job Offer," "Moving Downtown").
+    3.  The system creates a temporary, non-persistent *copy* of their current `BudgetTemplate` and latest `Budget` state. This copy is a "sandbox" or "draft" budget.
+    4.  The user can now freely modify this draft budget:
+        *   Change income amounts (e.g., increase salary in the "New Job Offer" scenario).
+        *   Change expense allocations (e.g., increase "Rent" allocation in the "Moving Downtown" scenario).
+        *   Add or remove categories to see the impact.
+    5.  As the user makes changes, the system provides real-time feedback on the impact, such as "With this new salary and rent, you would have an additional $350 per month available for goals."
+    6.  The user can save this scenario for later review, but it never affects their live transaction ledger or actual budget.
+    7.  Optionally, if the user decides to proceed with the change in real life, they can click "Apply this scenario to my live budget," which would then update their actual `BudgetTemplate`.
+*   **Emitted Domain Event(s):**
+    *   This workflow primarily operates on temporary data, so it might not emit traditional domain events that affect the core state. However, it would emit application-level events:
+    *   `BudgetScenarioCreated`: Signals a new sandbox budget has been created.
+    *   `BudgetScenarioApplied`: A critical event fired *only* when the user chooses to make the hypothetical changes real, which then triggers the standard `BudgetStructureChanged` events.
+
+### Workflow 13: Archiving or Resetting the Entire Budget
+
+*   **Goal:** To handle the long-term lifecycle of a user's budget, allowing for a fresh start or the preservation of historical data without cluttering the active view.
+*   **Actor(s):** User.
+*   **Triggering Event(s):**
+    *   `UserClickedArchiveBudget`: The user has a major life change (e.g., marriage, graduation) and wants to start over with a clean slate.
+    *   `UserAccountBecameDormant`: A system trigger for a user who hasn't logged in for a very long time.
+*   **Main Steps:**
+    1.  The user navigates to an "Account Settings" or "Danger Zone" area.
+    2.  The user chooses "Archive My Budget."
+    3.  The system presents a strong confirmation warning, explaining that all their existing budget periods, categories, and goals will be saved as a read-only historical record, and they will be starting fresh.
+    4.  Upon confirmation, the system performs the following actions:
+        *   It takes the user's entire collection of `Budget`s, `Goal`s, and the `BudgetTemplate` and flags them as `Archived`.
+        *   These archived items are no longer visible in the main UI but can be accessed in a "View History" or "Past Budgets" section for reporting.
+        *   The user is then presented with a "clean slate" experience, identical to a new user who is ready to set up their first categories and budget period. This is effectively re-triggering Workflow 1.1 (Onboarding) but for the budgeting context.
+*   **Emitted Domain Event(s):**
+    *   **`BudgetPlanArchived`**: A major event signifying that a user's entire budgeting history has been preserved and a new plan is beginning. Contains `UserId`, `ArchiveDate`. This is crucial for separating historical data from active data in all future queries.
